@@ -19,15 +19,22 @@ DEFAULT_ADAPTIVE_CONFIG = {
     "dream_weight_init": 1.0,
     "dream_weight_decay": 0.85,
 
-    # If high_freq_ratio exceeds this, DD lr is reduced and NST tv_weight boosted
-    "hf_noise_threshold": 0.35,
+    # Thresholds calibrated with analysis/calibrate_thresholds.py on 10 input
+    # photos + 60 pipeline outputs at 1080 px (see analysis/threshold_calibration.json).
+    # The old values (0.35 / 0.18) were above every image ever measured, so the
+    # rules never fired.
+
+    # If high_freq_ratio exceeds this, DD lr is reduced and NST tv_weight boosted.
+    # Just above the max of all input photos (0.031) -> never fires on clean inputs.
+    "hf_noise_threshold": 0.035,
     # Fractional reduction applied to DD lr when threshold is exceeded
     "hf_lr_reduction": 0.30,
     # Fractional boost applied to NST tv_weight when threshold is exceeded
     "hf_tv_boost": 0.50,
 
-    # If edge_density exceeds this, DD pyramid_size is reduced by 1
-    "edge_density_threshold": 0.18,
+    # If edge_density exceeds this, DD pyramid_size is reduced by 1.
+    # ~ p90 of pipeline outputs (0.096); max of inputs is 0.062.
+    "edge_density_threshold": 0.10,
 
     # Hard bounds for DD lr
     "lr_min": 0.02,

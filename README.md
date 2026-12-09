@@ -80,7 +80,7 @@ input image → resize to 1080 px →  (DeepDream → NST) × N cycles  → Lanc
 ```
 
 - **Fixed pipeline** ([run_cyclic_pipeline](backend/app/services/orchestrator.py)) — every cycle uses the same preset parameters.
-- **Adaptive pipeline** ([run_adaptive_cyclic_pipeline](backend/app/services/orchestrator.py)) — each cycle calls [image_analyzer.analyze_image](backend/app/services/image_analyzer.py); the [AdaptiveController](backend/app/services/adaptive_controller.py) decays `dream_weight` (0.85^c-1), boosts `tv_weight` if HF ratio > 0.35, shrinks `pyramid_size` if edge density > 0.18, and clamps `lr ∈ [0.02, 0.15]`.
+- **Adaptive pipeline** ([run_adaptive_cyclic_pipeline](backend/app/services/orchestrator.py)) — each cycle calls [image_analyzer.analyze_image](backend/app/services/image_analyzer.py); the [AdaptiveController](backend/app/services/adaptive_controller.py) decays `dream_weight` (0.85^c-1), boosts `tv_weight` if HF ratio > 0.035, shrinks `pyramid_size` if edge density > 0.10, and clamps `lr` to at most 0.15 (the floor scales with the preset's base `lr`). The thresholds are data-calibrated — see [analysis/calibrate_thresholds.py](analysis/calibrate_thresholds.py).
 
 The DeepDream core ([utils/main_deepdream.py](utils/main_deepdream.py))
 is adapted from
@@ -363,7 +363,7 @@ Discussed in detail in §9.5 of the thesis:
 - Manual preset tuning — the interaction between `style_weight`, `lr`, `dream_blend` and cycle count is non-linear; presets were found empirically.
 - 1080 px processing width caps the visible hallucinatory detail; VRAM and runtime scale quadratically.
 - No structured perceptual user study — psychedelic faithfulness is judged on quantitative metrics and the author's own visual analysis only.
-- Adaptive controller thresholds (HF ratio 0.35, edge density 0.18) did not fire even on the most aggressive `HEAVY` preset; they protect against extreme inputs but should be re-tuned on a wider corpus.
+- Adaptive controller thresholds: the thesis values (HF ratio 0.35, edge density 0.18) never fired, even on `HEAVY`. They have since been recalibrated on 70 images (HF 0.035, edge 0.10) with [analysis/calibrate_thresholds.py](analysis/calibrate_thresholds.py); a wider corpus would make them more robust.
 - Single backbone (ResNet-50) — adding VGG-16, GoogLeNet or EfficientNet would let users compare hallucination character across architectures.
 - Spiral- and cobweb-form constants are visible but not directly measured; polar-coordinate FFT and radial-gradient detectors would close that gap.
 - An After Effects plugin would extend the pipeline to frame-level video processing.

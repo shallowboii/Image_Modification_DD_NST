@@ -11,7 +11,7 @@ from PIL import Image
 from .deepdream_service import run_deepdream_once
 from .nst_service import run_nst
 from .image_analyzer import analyze_image
-from .adaptive_controller import AdaptiveController
+from .adaptive_controller import AdaptiveController, DEFAULT_ADAPTIVE_CONFIG
 from utils.utilities import utilities
 from utils.utilities.constants import PRESET_FILE
 
@@ -62,8 +62,13 @@ def _save_intermediate(img_np, path):
     Image.fromarray(arr).save(path, quality=92)
 
 
-def _plot_metrics(experiment_log, save_path):
-    """Save a multi-panel plot of key metrics and parameters over cycles."""
+def _plot_metrics(experiment_log, save_path, thresholds: dict | None = None):
+    """Save a multi-panel plot of key metrics and parameters over cycles.
+
+    `thresholds` is the controller config actually used (defaults to
+    DEFAULT_ADAPTIVE_CONFIG) so the dashed lines match the real thresholds.
+    """
+    cfg = {**DEFAULT_ADAPTIVE_CONFIG, **(thresholds or {})}
     dd_entries  = [e for e in experiment_log if e["stage"] == "deepdream"]
     nst_entries = [e for e in experiment_log if e["stage"] == "nst"]
 
@@ -77,14 +82,14 @@ def _plot_metrics(experiment_log, save_path):
     fig.suptitle("Adaptív pipeline — metrikák és paraméterek alakulása", fontsize=13)
 
     axes[0, 0].plot(cycles, hf_ratios_dd, marker="o", color="coral")
-    axes[0, 0].axhline(0.35, linestyle="--", color="gray", linewidth=0.8, label="küszöb")
+    axes[0, 0].axhline(cfg["hf_noise_threshold"], linestyle="--", color="gray", linewidth=0.8, label="küszöb")
     axes[0, 0].set_title("Magas frekvenciás arány (DD előtt)")
     axes[0, 0].set_xlabel("Ciklus")
     axes[0, 0].legend()
     axes[0, 0].grid(alpha=0.3)
 
     axes[0, 1].plot(cycles, edge_density_dd, marker="o", color="steelblue")
-    axes[0, 1].axhline(0.18, linestyle="--", color="gray", linewidth=0.8, label="küszöb")
+    axes[0, 1].axhline(cfg["edge_density_threshold"], linestyle="--", color="gray", linewidth=0.8, label="küszöb")
     axes[0, 1].set_title("Élsűrűség (DD előtt)")
     axes[0, 1].set_xlabel("Ciklus")
     axes[0, 1].legend()
@@ -358,7 +363,7 @@ def run_adaptive_cyclic_pipeline(
     # ── Optional metrics plot ─────────────────────────────────────────────
     if plot_metrics and controller.log:
         plot_path = os.path.join(dump_dir, "metrics_plot.png")
-        _plot_metrics(controller.log, plot_path)
+        _plot_metrics(controller.log, plot_path, thresholds=controller.cfg)
         print(f"[Adaptive] Metrics plot saved: {plot_path}")
 
     return out_path

@@ -23,7 +23,9 @@ export default function ProgressViewer({ jobId, onDone, onError }: Props) {
         const data = await pollJob(jobId)
         if (cancelled) return
 
-        if (data.status === 'running') {
+        if (data.status === 'pending') {
+          setStage('Queued — waiting for the previous job to finish')
+        } else if (data.status === 'running') {
           setStage('Pipeline running — this may take a few minutes')
         } else if (data.status === 'done' && data.output_path) {
           // output_path is stored as a relative path from the results dir,

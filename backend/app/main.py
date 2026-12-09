@@ -1,7 +1,9 @@
 # backend/app/main.py
 import os
+import re
 import uuid
 import json
+import threading
 import traceback
 from pathlib import Path
 
@@ -15,6 +17,27 @@ from app.services.orchestrator import run_cyclic_pipeline, run_adaptive_cyclic_p
 app = FastAPI()
 init_db()
 
+# Jobs run in BackgroundTasks, i.e. in memory. Anything still pending/running
+# in the DB at startup belonged to a previous server process and will never
+# finish — mark it failed so the frontend stops polling it forever.
+def _fail_orphaned_jobs():
+    db = SessionLocal()
+    try:
+        n = (db.query(Job)
+               .filter(Job.status.in_(["pending", "running"]))
+               .update({"status": "failed"}, synchronize_session=False))
+        db.commit()
+        if n:
+            print(f"[Startup] Marked {n} orphaned job(s) from a previous run as failed.")
+    finally:
+        db.close()
+
+_fail_orphaned_jobs()
+
+# One pipeline at a time: two concurrent DD/NST runs on the same GPU can run
+# out of VRAM (and share the cached model). Extra jobs wait as "pending".
+_PIPELINE_LOCK = threading.Lock()
+
 # ── Absolute directory paths (independent of uvicorn launch directory) ────────
 _BACKEND_DIR = Path(__file__).parent.parent
 _RESULTS_DIR = _BACKEND_DIR / "results"
@@ -24,6 +47,19 @@ _UPLOADS_DIR.mkdir(exist_ok=True)
 
 _MAX_UPLOAD_BYTES   = 20 * 1024 * 1024  # 20 MB
 _ALLOWED_TYPES      = {"image/jpeg", "image/png", "image/webp", "image/bmp"}
+
+
+def _safe_filename(name: str | None) -> str:
+    """Reduce a client-supplied filename to a safe basename.
+
+    Strips any directory part (both / and \\ separators) and replaces every
+    character outside [A-Za-z0-9._-] with '_', so names like '../../x.jpg'
+    cannot escape the uploads directory. The readable stem is kept because
+    it ends up in the output filename.
+    """
+    base = re.split(r"[\\/]", name or "")[-1]
+    base = re.sub(r"[^A-Za-z0-9._-]", "_", base).lstrip(".")
+    return base[:100] or "image"
 
 
 # ── Health check ──────────────────────────────────────────────────────────────
@@ -62,7 +98,7 @@ async def generate(
         raise HTTPException(status_code=413, detail=f"Content image exceeds {_MAX_UPLOAD_BYTES // 1024 // 1024} MB limit.")
 
     uid        = str(uuid.uuid4())
-    input_path = str((_UPLOADS_DIR / f"{uid}_{file.filename}").resolve())
+    input_path = str((_UPLOADS_DIR / f"{uid}_{_safe_filename(file.filename)}").resolve())
     with open(input_path, "wb") as fh:
         fh.write(content_bytes)
 
@@ -77,7 +113,7 @@ async def generate(
         style_bytes = await style.read()
         if len(style_bytes) > _MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=413, detail="Style image exceeds size limit.")
-        style_path = str((_UPLOADS_DIR / f"{uid}_style_{style.filename}").resolve())
+        style_path = str((_UPLOADS_DIR / f"{uid}_style_{_safe_filename(style.filename)}").resolve())
         with open(style_path, "wb") as fh:
             fh.write(style_bytes)
 
@@ -119,6 +155,11 @@ async def generate(
 
     # ── Background task ───────────────────────────────────────────────────
     def _run(job_id: int, input_path: str, parameters: dict):
+        # Blocks until any earlier job has finished; meanwhile status stays "pending".
+        with _PIPELINE_LOCK:
+            _run_locked(job_id, input_path, parameters)
+
+    def _run_locked(job_id: int, input_path: str, parameters: dict):
         job_results_dir = str(_RESULTS_DIR / str(job_id))
         db = SessionLocal()
         try:
@@ -170,7 +211,7 @@ def get_job(job_id: int):
     finally:
         db.close()
     if not job:
-        return {"error": "not found"}
+        raise HTTPException(status_code=404, detail=f"Job {job_id} not found.")
     return {"id": job.id, "status": job.status, "output_path": job.output_path}
 
 

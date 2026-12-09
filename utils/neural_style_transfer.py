@@ -136,7 +136,7 @@ def run_style_transfer_from_numpy(
     content_weight=5.0,
     tv_weight=5e-4,
     imsize=1080,
-    save_every=50,
+    save_every=0,
     progress_dir=None,
     plot_losses=False,
 ):
@@ -150,19 +150,25 @@ def run_style_transfer_from_numpy(
         style_weight:   weight for the style loss term
         content_weight: weight for the content loss term
         tv_weight:      weight for the total variation smoothness term
-        imsize:         resize longest side to this before processing
-        save_every:     save an intermediate image every N steps (0 = disabled)
-        progress_dir:   folder for intermediate images (default: results/nst_progress)
+        imsize:         cap the image width at this before processing
+        save_every:     save an intermediate image every N steps (0 = disabled, the default;
+                        the web pipeline must not write debug files on every request)
+        progress_dir:   folder for intermediate images (default: results/nst_progress,
+                        relative to the current working directory)
         plot_losses:    if True, save a loss-curve plot at the end
 
     Returns:
         numpy HxWx3 float32 in [0, 1]
     """
 
-    # ── Resize to imsize on the longest side ──────────────────────────────
+    # ── Resize so the WIDTH is at most imsize ─────────────────────────────
+    # Must match the pipeline's convention (load_image / DeepDream work at a
+    # fixed width). Capping the longest side instead used to shrink portrait-
+    # orientation images after the first NST pass, so later cycles ran at a
+    # smaller resolution than the first one.
     h, w, _ = content_np.shape
-    if max(h, w) > imsize:
-        scale = imsize / max(h, w)
+    if w > imsize:
+        scale = imsize / w
         new_h, new_w = int(h * scale), int(w * scale)
     else:
         new_h, new_w = h, w
@@ -184,7 +190,15 @@ def run_style_transfer_from_numpy(
             f"      Pass an absolute path, or a filename relative to STYLE_DIR ({STYLE_DIR})"
         )
     style_pil = Image.open(style_path).convert("RGB")
-    style_img = loader(style_pil).unsqueeze(0).to(DEVICE)
+    # Keep the style image's own aspect ratio: scale its shorter side to the
+    # content's shorter side instead of squashing it to (new_h, new_w).
+    # Gram matrices are normalised by C*H*W, so the two images do not need
+    # identical shapes — but stretching would distort the texture scale.
+    style_loader = transforms.Compose([
+        transforms.Resize(min(new_h, new_w)),
+        transforms.ToTensor(),
+    ])
+    style_img = style_loader(style_pil).unsqueeze(0).to(DEVICE)
 
     # ── Load ResNet50 ─────────────────────────────────────────────────────
     cnn = utilities.fetch_and_prepare_model(

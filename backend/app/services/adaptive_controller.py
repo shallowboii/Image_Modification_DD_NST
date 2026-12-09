@@ -122,7 +122,13 @@ class AdaptiveController:
             adjustments["edge_density"] = round(ed, 4)
 
         # Step 5: clamp
-        lr = float(_Clamp.clip_scalar(lr, self.cfg["lr_min"], self.cfg["lr_max"]))
+        # The floor scales with the preset's base lr and the current dream_weight,
+        # so it can only stop the HF penalty from driving lr too low — it never
+        # pushes lr *above* what the decay schedule asked for. (A fixed floor of
+        # 0.02 used to raise PAINTERLY's 0.015 and cancel the decay on GENTLE /
+        # PORTRAIT, whose base lr is already 0.02.)
+        lr_floor = min(self.cfg["lr_min"], base_lr) * self.dream_weight
+        lr = float(_Clamp.clip_scalar(lr, lr_floor, self.cfg["lr_max"]))
 
         dd["lr"] = round(lr, 4)
         dd["num_gradient_ascent_iterations"] = iters

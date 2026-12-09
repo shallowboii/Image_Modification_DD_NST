@@ -1,0 +1,1 @@
+Ezek a json fájlok tartalmazzák, hogy a szakdolgozatban használt képek milyen útvonalon érhetőek el. A lokációkon megtalálhatóak lesznek a generált képekhez minden beállítás.

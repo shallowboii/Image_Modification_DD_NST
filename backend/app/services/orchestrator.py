@@ -2,13 +2,15 @@
 import json
 import os
 import time
+from dataclasses import dataclass
+
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from PIL import Image
 
-from .deepdream_service import run_deepdream_once
+from .deepdream_service import run_deepdream_once, run_detail_pass
 from .nst_service import run_nst
 from .image_analyzer import analyze_image
 from .adaptive_controller import AdaptiveController, DEFAULT_ADAPTIVE_CONFIG
@@ -54,6 +56,39 @@ def _upsample_to_original(current_np, orig_w, orig_h, process_w):
     pil_img = pil_img.resize((orig_w, orig_h), Image.LANCZOS)
     print(f"[Resolution] Upsampled {out_w}x{out_h} → {orig_w}x{orig_h} (Lanczos)")
     return np.array(pil_img).astype(np.float32) / 255.0
+
+
+def _maybe_add_detail(current_np, dd_conf, parameters, dd_preset, upsampled, timing_out=None):
+    """
+    Optional full-resolution detail pass after the Lanczos upsample.
+
+    Off by default (keeps existing outputs reproducible). Enabled by the
+    `detail_pass` request parameter or a preset's dd.detail_pass. Only runs if
+    the image was actually upsampled — otherwise the pipeline already worked at
+    native resolution and there is no missing detail to add.
+
+    Tunables (user override → preset → default):
+      detail_lr          step size; default = the DD stage's lr
+      detail_iterations  gradient-ascent steps; default 5
+    (Defaults picked from a strength sweep: half the lr x3 steps was barely
+    visible; lr x5 adds clear fine detail without destroying structure.)
+    Layers and dream_blend are the same as the main DeepDream stage, so the
+    added detail matches the preset's character.
+    """
+    enabled = _merge(parameters.get("detail_pass"), dd_preset.get("detail_pass"), False)
+    if not enabled or not upsampled:
+        return current_np
+
+    conf = {
+        **dd_conf,
+        "lr": _merge(parameters.get("detail_lr"), dd_preset.get("detail_lr"), dd_conf["lr"]),
+        "num_gradient_ascent_iterations": _merge(
+            parameters.get("detail_iterations"), dd_preset.get("detail_iterations"), 5),
+    }
+    h, w = current_np.shape[:2]
+    print(f"[Detail] Full-res DeepDream pass at {w}x{h}  "
+          f"lr={conf['lr']:.4f}  iters={conf['num_gradient_ascent_iterations']}  layers={conf['layers_to_use']}")
+    return _timed(timing_out, "detail_s", run_detail_pass, current_np, conf)
 
 
 def _save_intermediate(img_np, path):
@@ -149,86 +184,120 @@ def _build_base_configs(input_path, parameters, dump_dir, presets=None):
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# Shared pipeline steps (used by both the fixed and the adaptive pipeline)
+# ─────────────────────────────────────────────────────────────────────────────
+
+@dataclass
+class _PipelineRun:
+    """Everything resolved once, before the first cycle."""
+    dd_preset:  dict
+    dd_conf:    dict
+    nst_conf:   dict
+    num_cycles: int
+    process_w:  int
+    orig_w:     int
+    orig_h:     int
+    image:      np.ndarray
+
+
+def _prepare(input_path, parameters, dump_dir) -> _PipelineRun:
+    """Resolve preset + overrides, validate them, and load the image at processing width."""
+    os.makedirs(dump_dir, exist_ok=True)
+    presets   = load_presets()
+    dd_preset = presets.get(parameters.get("preset", ""), {}).get("dd", {})
+    dd_conf, nst_conf = _build_base_configs(input_path, parameters, dump_dir, presets=presets)
+
+    # Fail before doing any work (the fixed pipeline used to notice a missing
+    # style only after its first DeepDream stage had already run).
+    if not nst_conf["style_path"]:
+        raise ValueError(
+            "No style image provided and no preset style configured. "
+            "Upload a style image or choose a preset that includes one."
+        )
+
+    process_w = dd_conf["img_width"]
+    with Image.open(input_path) as _im:
+        orig_w, orig_h = _im.size
+    print(f"[Resolution] Original: {orig_w}x{orig_h}  Processing at width: {process_w}")
+
+    return _PipelineRun(
+        dd_preset=dd_preset,
+        dd_conf=dd_conf,
+        nst_conf=nst_conf,
+        num_cycles=_merge(parameters.get("cycles"), dd_preset.get("cycles"), 3),
+        process_w=process_w,
+        orig_w=orig_w,
+        orig_h=orig_h,
+        image=utilities.load_image(input_path, target_shape=process_w),
+    )
+
+
+def _timed(timing_out, key, fn, *args, **kwargs):
+    """Call fn and add its wall-clock seconds to timing_out[key] (if timing was requested)."""
+    t0 = time.perf_counter()
+    result = fn(*args, **kwargs)
+    if timing_out is not None:
+        timing_out[key] = timing_out.get(key, 0.0) + (time.perf_counter() - t0)
+    return result
+
+
+def _dream(current, dd_conf, timing_out):
+    """One DeepDream stage, timed as dd_s."""
+    return _timed(timing_out, "dd_s", run_deepdream_once, current, dd_conf)
+
+
+def _style(current, nst_conf, timing_out):
+    """One style-transfer stage, timed as nst_s."""
+    return _timed(timing_out, "nst_s", run_nst, current, nst_conf["style_path"],
+                  num_steps=nst_conf["num_steps"],
+                  style_weight=nst_conf["style_weight"],
+                  tv_weight=nst_conf["tv_weight"])
+
+
+def _finish(current, run: _PipelineRun, parameters, input_path, dump_dir, timing_out):
+    """Upsample to the original size, run the optional detail pass, save. Returns the path."""
+    current = _upsample_to_original(current, run.orig_w, run.orig_h, run.process_w)
+    current = _maybe_add_detail(current, run.dd_conf, parameters, run.dd_preset,
+                                upsampled=run.orig_w > run.process_w, timing_out=timing_out)
+    return utilities.save_and_maybe_display_image(
+        {"dump_dir": dump_dir, "should_display": False, "input_name": os.path.basename(input_path)},
+        current,
+    )
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # Fixed cyclic pipeline
 # ─────────────────────────────────────────────────────────────────────────────
 
 def run_cyclic_pipeline(input_path, parameters, dump_dir, timing_out: dict | None = None):
     """
+    Fixed DD → NST cyclic pipeline: every cycle uses the same parameters.
+
     input_path: path to input image
     parameters: dict of params (preset name and/or individual overrides)
     dump_dir:   where to save the final result
+    timing_out: optional dict that receives accumulated dd_s / nst_s / detail_s seconds
     returns:    final output path
     """
     print("Starting cyclic pipeline  input:", input_path,
           " preset:", parameters.get("preset", ""),
           " dump_dir:", dump_dir)
 
-    presets    = load_presets()
-    preset     = presets.get(parameters.get("preset", ""), {})
-    dd_preset  = preset.get("dd", {})
-    nst_preset = preset.get("nst", {})
+    run = _prepare(input_path, parameters, dump_dir)
+    dd, nst = run.dd_conf, run.nst_conf
+    current = run.image
 
-    process_w = _merge(parameters.get("img_width"), None, 1080)
-    with Image.open(input_path) as _im:
-        orig_w, orig_h = _im.size
-    print(f"[Resolution] Original: {orig_w}x{orig_h}  Processing at width: {process_w}")
+    for c in range(1, run.num_cycles + 1):
+        print(f"Cycle {c}/{run.num_cycles} [DeepDream] "
+              f"lr={dd['lr']}  iters={dd['num_gradient_ascent_iterations']}"
+              f"  pyramid={dd['pyramid_size']}  blend={dd['dream_blend']}")
+        current = _dream(current, dd, timing_out)
 
-    img     = utilities.load_image(input_path, target_shape=process_w)
-    current = img
+        print(f"Cycle {c}/{run.num_cycles} [NST] "
+              f"steps={nst['num_steps']}  style_w={nst['style_weight']:.0e}  tv_w={nst['tv_weight']:.2e}")
+        current = _style(current, nst, timing_out)
 
-    num_cycles = _merge(parameters.get("cycles"), dd_preset.get("cycles"), 3)
-
-    for c in range(num_cycles):
-        # ── DeepDream ────────────────────────────────────────────────────────
-        dd_conf = {
-            "model_name":                     _merge(parameters.get("model_name"),      None,                              "RESNET50"),
-            "pretrained_weights":             _merge(parameters.get("pretrained_weights"), None,                            "MYIMAGENET"),
-            "img_width":                      process_w,
-            "pyramid_size":                   _merge(parameters.get("pyramid_size"),    dd_preset.get("pyramid_size"),     4),
-            "pyramid_ratio":                  _merge(parameters.get("pyramid_ratio"),   dd_preset.get("pyramid_ratio"),    1.8),
-            "num_gradient_ascent_iterations": _merge(parameters.get("num_gradient_ascent_iterations"), dd_preset.get("num_gradient_ascent_iterations"), 10),
-            "lr":                             _merge(parameters.get("lr"),              dd_preset.get("lr"),               0.09),
-            "dream_blend":                    _merge(parameters.get("dream_blend"),     dd_preset.get("dream_blend"),      1.0),
-            "layers_to_use":                  [parameters.get("layer")] if parameters.get("layer") else dd_preset.get("layer"),
-            "use_noise":                      parameters.get("use_noise") or False,
-            "dump_dir":                       dump_dir,
-            "input_name":                     os.path.basename(input_path),
-        }
-        print(f"Cycle {c+1}/{num_cycles} [DeepDream] "
-              f"lr={dd_conf['lr']}  iters={dd_conf['num_gradient_ascent_iterations']}"
-              f"  pyramid={dd_conf['pyramid_size']}  blend={dd_conf['dream_blend']}")
-        _t0 = time.perf_counter()
-        current = run_deepdream_once(current, dd_conf)
-        if timing_out is not None:
-            timing_out["dd_s"] = timing_out.get("dd_s", 0.0) + (time.perf_counter() - _t0)
-
-        # ── NST ──────────────────────────────────────────────────────────────
-        style_path  = _merge(parameters.get("style"), nst_preset.get("style_path"))
-        num_steps   = _merge(parameters.get("num_iterations_nst"), nst_preset.get("num_steps"),    200)
-        style_weight = _merge(parameters.get("style_weight"),      nst_preset.get("style_weight"), 1e6)
-        tv_weight   = _merge(parameters.get("tv_weight"),          nst_preset.get("tv_weight"),    5e-4)
-
-        if not style_path:
-            raise ValueError(
-                "No style image provided and no preset style configured. "
-                "Upload a style image or choose a preset that includes one."
-            )
-
-        print(f"Cycle {c+1}/{num_cycles} [NST] "
-              f"steps={num_steps}  style_w={style_weight:.0e}  tv_w={tv_weight:.2e}")
-        _t0 = time.perf_counter()
-        current = run_nst(current, style_path,
-                          num_steps=num_steps,
-                          style_weight=style_weight,
-                          tv_weight=tv_weight)
-        if timing_out is not None:
-            timing_out["nst_s"] = timing_out.get("nst_s", 0.0) + (time.perf_counter() - _t0)
-
-    current  = _upsample_to_original(current, orig_w, orig_h, process_w)
-    out_path = utilities.save_and_maybe_display_image(
-        {"dump_dir": dump_dir, "should_display": False, "input_name": os.path.basename(input_path)},
-        current,
-    )
+    out_path = _finish(current, run, parameters, input_path, dump_dir, timing_out)
     print("Final output saved to:", out_path)
     return out_path
 
@@ -249,9 +318,9 @@ def run_adaptive_cyclic_pipeline(
     """
     Adaptive DD → NST cyclic pipeline.
 
-    After every stage the intermediate image is analyzed and the next stage's
-    parameters are adjusted by AdaptiveController. The fixed pipeline
-    (run_cyclic_pipeline) is left completely unchanged.
+    Same setup and ending as the fixed pipeline (_prepare / _finish), but before
+    every stage the current image is analysed and AdaptiveController adjusts that
+    stage's parameters.
 
     Parameters
     ----------
@@ -261,42 +330,20 @@ def run_adaptive_cyclic_pipeline(
     adaptive_config   : optional dict to override AdaptiveController defaults
     save_intermediates: if True, save one JPEG per (cycle, stage) pair
     plot_metrics      : if True, save a metrics/parameter evolution plot
+    timing_out        : optional dict that receives accumulated dd_s / nst_s / detail_s seconds
 
     Returns
     -------
     Absolute path to the final output image.
     """
-    os.makedirs(dump_dir, exist_ok=True)
+    run = _prepare(input_path, parameters, dump_dir)
+    print(f"\n[Adaptive] Starting adaptive pipeline  cycles={run.num_cycles}  input={input_path}")
 
-    # Load presets once — reused by both num_cycles resolution and _build_base_configs
-    presets    = load_presets()
-    preset     = presets.get(parameters.get("preset", ""), {})
-    num_cycles = _merge(parameters.get("cycles"), preset.get("dd", {}).get("cycles"), 3)
+    controller = AdaptiveController(run.dd_conf, run.nst_conf, config=adaptive_config)
+    current = run.image
 
-    print(f"\n[Adaptive] Starting adaptive pipeline  cycles={num_cycles}  input={input_path}")
-
-    base_dd_conf, base_nst_conf = _build_base_configs(
-        input_path, parameters, dump_dir, presets=presets
-    )
-
-    if not base_nst_conf["style_path"]:
-        raise ValueError(
-            "No style image provided and no preset style configured. "
-            "Upload a style image or choose a preset that includes one."
-        )
-
-    controller = AdaptiveController(base_dd_conf, base_nst_conf, config=adaptive_config)
-
-    process_w = _merge(parameters.get("img_width"), None, 1080)
-    with Image.open(input_path) as _im:
-        orig_w, orig_h = _im.size
-    print(f"[Resolution] Original: {orig_w}x{orig_h}  Processing at width: {process_w}")
-
-    img     = utilities.load_image(input_path, target_shape=process_w)
-    current = img
-
-    for c in range(1, num_cycles + 1):
-        print(f"\n[Adaptive] ── Cycle {c}/{num_cycles} ──────────────────────────────")
+    for c in range(1, run.num_cycles + 1):
+        print(f"\n[Adaptive] ── Cycle {c}/{run.num_cycles} ──────────────────────────────")
 
         # ── DeepDream stage ───────────────────────────────────────────────
         metrics_pre_dd = analyze_image(current)
@@ -309,11 +356,7 @@ def run_adaptive_cyclic_pipeline(
         print(f"  [DD params]  lr={dd_conf['lr']}  iters={dd_conf['num_gradient_ascent_iterations']}"
               f"  pyramid={dd_conf['pyramid_size']}  dream_weight={controller.dream_weight:.3f}")
 
-        _t0 = time.perf_counter()
-        current = run_deepdream_once(current, dd_conf)
-        if timing_out is not None:
-            timing_out["dd_s"] = timing_out.get("dd_s", 0.0) + (time.perf_counter() - _t0)
-
+        current = _dream(current, dd_conf, timing_out)
         if save_intermediates:
             path = os.path.join(dump_dir, f"cycle_{c:02d}_deepdream.jpg")
             _save_intermediate(current, path)
@@ -329,29 +372,13 @@ def run_adaptive_cyclic_pipeline(
               f"  style_w={nst_conf['style_weight']:.0e}"
               f"  tv_w={nst_conf['tv_weight']:.2e}")
 
-        _t0 = time.perf_counter()
-        current = run_nst(
-            current,
-            nst_conf["style_path"],
-            num_steps=nst_conf["num_steps"],
-            style_weight=nst_conf["style_weight"],
-            tv_weight=nst_conf["tv_weight"],   # adaptive TV weight now forwarded
-        )
-        if timing_out is not None:
-            timing_out["nst_s"] = timing_out.get("nst_s", 0.0) + (time.perf_counter() - _t0)
-
+        current = _style(current, nst_conf, timing_out)
         if save_intermediates:
             path = os.path.join(dump_dir, f"cycle_{c:02d}_nst.jpg")
             _save_intermediate(current, path)
             print(f"  ↳ Intermediate saved: {path}")
 
-    current = _upsample_to_original(current, orig_w, orig_h, process_w)
-
-    # ── Save final result ─────────────────────────────────────────────────
-    out_path = utilities.save_and_maybe_display_image(
-        {"dump_dir": dump_dir, "should_display": False, "input_name": os.path.basename(input_path)},
-        current,
-    )
+    out_path = _finish(current, run, parameters, input_path, dump_dir, timing_out)
     print(f"\n[Adaptive] Final output saved: {out_path}")
 
     # ── Save experiment log ───────────────────────────────────────────────

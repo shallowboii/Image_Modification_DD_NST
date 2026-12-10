@@ -1,21 +1,23 @@
 {
-  "LSD": {
+  "GENTLE": {
+    "description": "subtle, preserves the original",
     "dd": {
-      "layer": ["layer1", "layer3"],
-      "cycles": 3,
-      "pyramid_size": 6,
-      "pyramid_ratio": 1.5,
-      "num_gradient_ascent_iterations": 12,
-      "lr": 0.06,
-      "dream_blend": 0.8
+      "layer": ["layer1"],
+      "cycles": 1,
+      "pyramid_size": 4,
+      "pyramid_ratio": 1.6,
+      "num_gradient_ascent_iterations": 3,
+      "lr": 0.02,
+      "dream_blend": 0.4
     },
     "nst": {
       "style_path": "kaleidoscope.jpg",
-      "num_steps": 200,
-      "style_weight": 1e6
+      "num_steps": 80,
+      "style_weight": 5e5
     }
   },
   "FAST": {
+    "description": "quick preview",
     "dd": {
       "layer": ["layer1", "layer2"],
       "cycles": 2,
@@ -32,6 +34,7 @@
     }
   },
   "Default": {
+    "description": "balanced quality",
     "dd": {
       "layer": ["layer1"],
       "cycles": 2,
@@ -47,23 +50,8 @@
       "style_weight": 1e6
     }
   },
-  "GENTLE": {
-    "dd": {
-      "layer": ["layer1"],
-      "cycles": 1,
-      "pyramid_size": 4,
-      "pyramid_ratio": 1.6,
-      "num_gradient_ascent_iterations": 3,
-      "lr": 0.02,
-      "dream_blend": 0.4
-    },
-    "nst": {
-      "style_path": "kaleidoscope.jpg",
-      "num_steps": 80,
-      "style_weight": 5e5
-    }
-  },
   "PORTRAIT": {
+    "description": "soft, detail-preserving",
     "dd": {
       "layer": ["layer1"],
       "cycles": 2,
@@ -79,7 +67,25 @@
       "style_weight": 8e5
     }
   },
+  "LSD": {
+    "description": "vivid and surreal",
+    "dd": {
+      "layer": ["layer1", "layer3"],
+      "cycles": 3,
+      "pyramid_size": 6,
+      "pyramid_ratio": 1.5,
+      "num_gradient_ascent_iterations": 12,
+      "lr": 0.06,
+      "dream_blend": 0.8
+    },
+    "nst": {
+      "style_path": "kaleidoscope.jpg",
+      "num_steps": 200,
+      "style_weight": 1e6
+    }
+  },
   "DEEP": {
+    "description": "abstract, maximum depth",
     "dd": {
       "layer": ["layer1", "layer4"],
       "cycles": 3,
@@ -96,6 +102,7 @@
     }
   },
   "PAINTERLY": {
+    "description": "style transfer dominates",
     "dd": {
       "layer": ["layer1"],
       "cycles": 1,
@@ -112,6 +119,7 @@
     }
   },
   "HEAVY": {
+    "description": "maximum intensity",
     "dd": {
       "layer": ["layer1", "layer2", "layer3"],
       "cycles": 4,

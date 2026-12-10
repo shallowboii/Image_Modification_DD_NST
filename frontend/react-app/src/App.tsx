@@ -1,7 +1,7 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import './App.css'
 import ImageUploader from './components/ImageUploader'
-import ControlPanel, { type CustomParams } from './components/ControlPanel'
+import ControlPanel, { type CustomParams, type Preset } from './components/ControlPanel'
 import ProgressViewer from './components/ProgressViewer'
 import ResultViewer from './components/ResultViewer'
 
@@ -26,11 +26,33 @@ export default function App() {
   const [contentPreview, setContentPreview] = useState('')
   const [stylePreview, setStylePreview] = useState('')
   const [preset, setPreset] = useState('FAST')
+  const [presets, setPresets] = useState<Preset[]>([])
+  const [presetsError, setPresetsError] = useState<string | null>(null)
   const [pipelineMode, setPipelineMode] = useState<'fixed' | 'adaptive'>('fixed')
   const [customParams, setCustomParams] = useState<CustomParams>(DEFAULT_PARAMS)
   const [jobId, setJobId] = useState<number | null>(null)
   const [resultUrl, setResultUrl] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  // The preset list comes from the backend (presets.json), not from a copy in the UI
+  useEffect(() => {
+    let cancelled = false
+    fetch('/presets')
+      .then(res => {
+        if (!res.ok) throw new Error(`Server error ${res.status}`)
+        return res.json() as Promise<Preset[]>
+      })
+      .then(list => {
+        if (cancelled) return
+        setPresets(list)
+        // Keep the default selection only if that preset still exists
+        setPreset(prev => (list.some(p => p.id === prev) || list.length === 0 ? prev : list[0].id))
+      })
+      .catch(() => {
+        if (!cancelled) setPresetsError('Could not load presets. Is the backend running?')
+      })
+    return () => { cancelled = true }
+  }, [])
 
   const handleContentChange = useCallback((file: File) => {
     setContentFile(file)
@@ -126,6 +148,8 @@ export default function App() {
 
         <div>
           <ControlPanel
+            presets={presets}
+            presetsError={presetsError}
             modeTab={modeTab}
             onModeTabChange={setModeTab}
             preset={preset}

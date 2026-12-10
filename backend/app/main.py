@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 
 from app.db import init_db, SessionLocal, Job
-from app.services.orchestrator import run_cyclic_pipeline, run_adaptive_cyclic_pipeline
+from app.services.orchestrator import run_cyclic_pipeline, run_adaptive_cyclic_pipeline, load_presets
 
 app = FastAPI()
 init_db()
@@ -69,6 +69,18 @@ def health():
     return {"status": "ok"}
 
 
+# ── Presets ───────────────────────────────────────────────────────────────────
+
+@app.get("/presets")
+def presets():
+    """All presets from utils/data/presets/presets.json, in file order.
+
+    The frontend builds its preset list from this, so presets.json is the only
+    place a preset has to be added or changed.
+    """
+    return [{"id": name, **preset} for name, preset in load_presets().items()]
+
+
 # ── Generate endpoint ─────────────────────────────────────────────────────────
 
 @app.post("/generate")
@@ -85,6 +97,10 @@ async def generate(
     lr:                              float      = Form(None),
     style_weight:                    float      = Form(None),
     mode:                            str        = Form(None),
+    # Full-resolution detail pass after upsampling (works with presets too)
+    detail_pass:                     bool       = Form(None),
+    detail_lr:                       float      = Form(None, gt=0, le=0.2),
+    detail_iterations:               int        = Form(None, ge=1, le=20),
     background_tasks:                BackgroundTasks = None,
 ):
     # ── Validate & read content image ─────────────────────────────────────
@@ -136,6 +152,11 @@ async def generate(
     if style_path:
         parameters["style"] = style_path
     parameters["mode"] = mode
+    # Detail-pass options are post-processing, so they apply in preset mode too
+    for key, val in (("detail_pass", detail_pass), ("detail_lr", detail_lr),
+                     ("detail_iterations", detail_iterations)):
+        if val is not None:
+            parameters[key] = val
 
     # ── Create job record ─────────────────────────────────────────────────
     db: Session = SessionLocal()

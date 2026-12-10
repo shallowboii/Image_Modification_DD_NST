@@ -9,18 +9,25 @@ export interface CustomParams {
   layer: string
 }
 
-const PRESETS = [
-  { id: 'GENTLE',   icon: '🌿', name: 'Gentle',   desc: '1 cycle · subtle, preserves original' },
-  { id: 'FAST',     icon: '⚡', name: 'Fast',     desc: '2 cycles · quick preview' },
-  { id: 'Default',  icon: '✦',  name: 'Default',  desc: '2 cycles · balanced quality' },
-  { id: 'PORTRAIT', icon: '🖼', name: 'Portrait',  desc: '2 cycles · soft, detail-preserving' },
-  { id: 'LSD',      icon: '🌀', name: 'LSD',      desc: '3 cycles · vivid & surreal' },
-  { id: 'DEEP',     icon: '🔮', name: 'Deep',     desc: '3 cycles · abstract, max depth' },
-  { id: 'PAINTERLY', icon: '🎨', name: 'Painterly', desc: '1 cycle DD · 400-step NST dominant' },
-  { id: 'HEAVY',    icon: '💀', name: 'Heavy',    desc: '4 cycles · maximum intensity' },
-]
+/** One preset as served by GET /presets (the backend reads utils/data/presets/presets.json). */
+export interface Preset {
+  id: string
+  description?: string
+  dd: { cycles?: number; layer?: string[] }
+  nst: { num_steps?: number; style_path?: string }
+}
+
+/** "2 cycles · quick preview" — built from the preset's own data so it can't go stale. */
+function presetSummary(p: Preset): string {
+  const cycles = p.dd.cycles ?? 3
+  const parts = [`${cycles} cycle${cycles === 1 ? '' : 's'}`]
+  if (p.description) parts.push(p.description)
+  return parts.join(' · ')
+}
 
 interface Props {
+  presets: Preset[]
+  presetsError: string | null
   modeTab: 'preset' | 'custom'
   onModeTabChange: (t: 'preset' | 'custom') => void
   preset: string
@@ -34,6 +41,7 @@ interface Props {
 }
 
 export default function ControlPanel({
+  presets, presetsError,
   modeTab, onModeTabChange,
   preset, onPresetChange,
   pipelineMode, onPipelineModeChange,
@@ -55,16 +63,17 @@ export default function ControlPanel({
 
       {modeTab === 'preset' ? (
         <div className="preset-list">
-          {PRESETS.map(p => (
+          {presetsError && <div className="preset-desc">{presetsError}</div>}
+          {!presetsError && presets.length === 0 && <div className="preset-desc">Loading presets…</div>}
+          {presets.map(p => (
             <button
               key={p.id}
               className={`preset-btn ${preset === p.id ? 'selected' : ''}`}
               onClick={() => onPresetChange(p.id)}
             >
-              <span className="preset-icon">{p.icon}</span>
               <div>
-                <div className="preset-name">{p.name}</div>
-                <div className="preset-desc">{p.desc}</div>
+                <div className="preset-name">{p.id}</div>
+                <div className="preset-desc">{presetSummary(p)}</div>
               </div>
             </button>
           ))}

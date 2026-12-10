@@ -206,7 +206,7 @@ def run_style_transfer_from_numpy(
         SupportedPretrainedWeights.MYIMAGENET.name,
         DEVICE,
     )
-    cnn.eval()
+    # (already in eval mode — fetch_and_prepare_model guarantees it)
     # Disable in-place ReLU so autograd works on intermediate tensors
     for m in cnn.modules():
         if isinstance(m, nn.ReLU):

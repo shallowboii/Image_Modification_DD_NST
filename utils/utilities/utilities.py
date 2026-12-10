@@ -129,6 +129,11 @@ def fetch_and_prepare_model(model_type, pretrained_weights, device):
         model = ResNet50(pretrained_weights, requires_grad=False, show_progress=True).to(device)
     else:
         raise Exception('Model not yet supported.')
+    # Inference only: nn.Module starts in train mode, where BatchNorm normalises with the
+    # current image's own statistics AND overwrites its stored running stats on every
+    # forward pass. Without this, the first DeepDream run after a restart behaved
+    # differently from later ones and corrupted the shared model for the whole process.
+    model.eval()
     _MODEL_CACHE[key] = model
     return model
 

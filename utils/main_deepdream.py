@@ -118,6 +118,77 @@ def deep_dream_static_image(config, img):
     return utilities.post_process_numpy_img(img)
 
 
+def _tile_starts(length, tile):
+    """Start offsets that cover [0, length) with tiles of size `tile`.
+
+    The last tile is shifted back so it ends exactly at `length`, which means
+    every tile has the same size (no thin edge strips with a tiny receptive field).
+    """
+    if length <= tile:
+        return [0]
+    starts = list(range(0, length - tile, tile))
+    starts.append(length - tile)
+    return starts
+
+
+def deep_dream_detail_pass(config, img, tile_size=512):
+    """
+    Single-octave DeepDream at the image's *native* resolution, computed in tiles.
+
+    Runs after the pipeline's Lanczos upsample: instead of only interpolating the
+    ~1080 px result (which turns the dreamed patterns into soft blobs), a few
+    gentle gradient-ascent steps at full resolution add real fine-scale detail.
+
+    Memory stays bounded by `tile_size` whatever the image size: the full image
+    lives on the CPU and only one tile at a time is sent to DEVICE. The gradient
+    is computed per tile, then normalised over the *whole* image (as in
+    gradient_ascent) so all tiles take the same step size. Every iteration rolls
+    the image by a random offset, so tile borders land somewhere else each time
+    and no seams build up.
+
+    config keys used: model_name, pretrained_weights, layers_to_use, lr,
+                      num_gradient_ascent_iterations
+    img:     HxWx3 float32 in [0, 1]
+    returns: HxWx3 float32 in [0, 1], same size
+    """
+    model = utilities.fetch_and_prepare_model(config['model_name'], config['pretrained_weights'], DEVICE)
+    # The model is in eval mode (fetch_and_prepare_model guarantees it): BatchNorm uses
+    # its running stats, so every tile is normalised the same way and no seams appear.
+    try:
+        layer_ids = [model.layer_names.index(name) for name in config['layers_to_use']]
+    except Exception as e:
+        raise ValueError(
+            f'Invalid layer names {config["layers_to_use"]}. Available: {model.layer_names}'
+        ) from e
+
+    lower, upper = LOWER_IMAGE_BOUND.cpu(), UPPER_IMAGE_BOUND.cpu()
+
+    normalized = utilities.pre_process_numpy_img(img)
+    image = torch.from_numpy(np.ascontiguousarray(normalized.transpose(2, 0, 1))).unsqueeze(0)  # 1x3xHxW, CPU
+    _, _, h, w = image.shape
+    ys, xs = _tile_starts(h, tile_size), _tile_starts(w, tile_size)
+
+    for _ in range(config['num_gradient_ascent_iterations']):
+        sy, sx = (int(v) for v in np.random.randint(-(tile_size // 2), tile_size // 2 + 1, size=2))
+        rolled = torch.roll(image, shifts=(sy, sx), dims=(2, 3))
+        grad = torch.zeros_like(rolled)
+
+        for y in ys:
+            for x in xs:
+                tile = rolled[:, :, y:y + tile_size, x:x + tile_size].to(DEVICE).clone().requires_grad_(True)
+                out = model(tile)
+                # Same objective as gradient_ascent: mean squared activation, averaged over layers
+                loss = torch.mean(torch.stack([torch.mean(out[i] ** 2) for i in layer_ids]))
+                loss.backward()
+                grad[:, :, y:y + tile_size, x:x + tile_size] = tile.grad.detach().cpu()
+
+        grad = torch.roll(grad, shifts=(-sy, -sx), dims=(2, 3))
+        grad = (grad - grad.mean()) / (grad.std() + 1e-8)
+        image = torch.max(torch.min(image + config['lr'] * grad, upper), lower)
+
+    return utilities.post_process_numpy_img(image[0].numpy())
+
+
 
 if __name__ == "__main__":
 

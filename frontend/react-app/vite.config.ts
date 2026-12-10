@@ -6,6 +6,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/generate': 'http://localhost:8000',
+      '/presets':  'http://localhost:8000',
       '/job':      'http://localhost:8000',
       '/results':  'http://localhost:8000',
     }

@@ -1,42 +1,6 @@
-export interface CustomParams {
-  cycles: string
-  lr: string
-  pyramid_size: string
-  pyramid_ratio: string
-  num_gradient_ascent_iterations: string
-  num_iterations_nst: string
-  style_weight: string
-  layer: string
-}
-
-/** One preset as served by GET /presets (the backend reads utils/data/presets/presets.json). */
-export interface Preset {
-  id: string
-  description?: string
-  dd: {
-    cycles?: number
-    layer?: string[]
-    lr?: number
-    pyramid_size?: number
-    pyramid_ratio?: number
-    num_gradient_ascent_iterations?: number
-  }
-  nst: { num_steps?: number; style_path?: string; style_weight?: number }
-}
-
-/** Custom mode starts from this preset; empty fields keep its values (see main.py). */
-export const CUSTOM_BASE_PRESET = 'Default'
-
-const FIELDS: { key: keyof CustomParams; label: string; type: 'number' | 'text'; from: (p: Preset) => unknown }[] = [
-  { key: 'cycles',                         label: 'cycles',              type: 'number', from: p => p.dd.cycles },
-  { key: 'num_gradient_ascent_iterations', label: 'dream iterations',    type: 'number', from: p => p.dd.num_gradient_ascent_iterations },
-  { key: 'lr',                             label: 'dream learning rate', type: 'text',   from: p => p.dd.lr },
-  { key: 'layer',                          label: 'dream layer',         type: 'text',   from: p => p.dd.layer?.[0] },
-  { key: 'pyramid_size',                   label: 'pyramid levels',      type: 'number', from: p => p.dd.pyramid_size },
-  { key: 'pyramid_ratio',                  label: 'pyramid ratio',       type: 'text',   from: p => p.dd.pyramid_ratio },
-  { key: 'num_iterations_nst',             label: 'style steps',         type: 'number', from: p => p.nst.num_steps },
-  { key: 'style_weight',                   label: 'style weight',        type: 'text',   from: p => p.nst.style_weight },
-]
+import { CUSTOM_BASE_PRESET, CUSTOM_FIELDS } from '../customFields'
+import type { CustomParams, Preset } from '../types'
+import InfoTip from './InfoTip'
 
 interface Props {
   presets: Preset[]
@@ -112,11 +76,28 @@ export default function ControlPanel({
       ) : (
         <div className="custom">
           <div className="param-form">
-            {FIELDS.map(({ key, label, type, from }) => {
+            {CUSTOM_FIELDS.map(({ key, label, type, from, help }) => {
               const fallback = base ? from(base) : undefined
               return (
                 <div className="param-row" key={key}>
-                  <label htmlFor={key}>{label}</label>
+                  <div className="param-name">
+                    <label htmlFor={key}>{label}</label>
+                    <InfoTip label={`About ${label}`}>
+                      <p>{help.text}</p>
+                      <dl>
+                        <dt>recommended</dt>
+                        <dd>{help.recommended}</dd>
+                        {help.allowed && (
+                          <>
+                            <dt>allowed</dt>
+                            <dd>{help.allowed}</dd>
+                          </>
+                        )}
+                        <dt>api field</dt>
+                        <dd><code>{key}</code></dd>
+                      </dl>
+                    </InfoTip>
+                  </div>
                   <input
                     id={key}
                     type={type}

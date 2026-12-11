@@ -273,10 +273,18 @@
 }
 
 .param-row {
+  position: relative; /* the (i) tip opens under the whole row */
   display: grid;
   grid-template-columns: minmax(0, 1fr) 14ch;
   column-gap: 2ch;
   align-items: center;
+}
+
+.param-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1ch;
 }
 
 .param-row input {
@@ -302,6 +310,45 @@
   outline: none;
   background: var(--raised-2);
   border-bottom-color: var(--key);
+}
+
+/* ── Settings: (i) help tips ──────────────────────────────── */
+
+.info-btn {
+  color: var(--dim);
+  cursor: help;
+}
+
+.info-btn:hover,
+.info-btn[data-open] {
+  color: var(--key);
+}
+
+.infotip-body {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  right: 0;
+  z-index: 10;
+  padding: 0.5em 1.5ch;
+  background: var(--raised-2);
+  border: 1px solid var(--dim);
+}
+
+.infotip-body dl {
+  display: grid;
+  grid-template-columns: 12ch minmax(0, 1fr);
+  column-gap: 1ch;
+  margin-top: 0.5em;
+}
+
+.infotip-body dt {
+  color: var(--dim);
+}
+
+.infotip-body code {
+  font: inherit;
+  color: var(--sel);
 }
 
 /* ── Settings: pipeline choice ────────────────────────────── */

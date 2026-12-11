@@ -1,369 +1,417 @@
-/* ── Layout ─────────────────────────────── */
-.app {
-  max-width: 1100px;
-  margin: 0 auto;
-  padding: 1.5rem 1.5rem 3rem;
+/* ── Screen: title bar, workspace, key bar ─────────────────── */
+
+.screen {
+  height: 100vh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
 }
 
-.app-header {
+.titlebar,
+.keybar {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.75rem;
-  margin-bottom: 2rem;
-  border-bottom: 1px solid #2a2a2a;
-  padding-bottom: 1rem;
+  background: var(--raised);
+  padding: 0.25em 1.5ch;
 }
 
-.app-header h1 {
-  font-size: 1.5rem;
+.titlebar {
+  gap: 0 3ch;
+}
+
+.titlebar h1 {
+  font-size: inherit;
   font-weight: 700;
-  letter-spacing: -0.02em;
-  color: #fff;
 }
 
-.app-header span {
-  font-size: 0.8rem;
-  color: #666;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+.backend {
+  margin-left: auto;
+}
+.backend-up { color: var(--ok); }
+.backend-down { color: var(--err); }
+.backend-checking { color: var(--dim); }
+
+.keybar {
+  gap: 0 3ch;
+  color: var(--dim);
 }
 
-.app-body {
+.keybar kbd {
+  font: inherit;
+  font-weight: 700;
+  color: var(--key);
+}
+
+.workspace {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1.5rem;
-  align-items: start;
+  /* The sidebar gives up width before the view drops below 34ch */
+  grid-template-columns: minmax(44ch, 60ch) minmax(34ch, 1fr);
+  gap: 0 2ch;
+  padding: 0 1.5ch 1em;
+  min-height: 0;
 }
 
-@media (max-width: 700px) {
-  .app-body {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* ── Cards ───────────────────────────────── */
-.card {
-  background: #1a1a1a;
-  border: 1px solid #2a2a2a;
-  border-radius: 10px;
-  padding: 1.25rem;
-}
-
-.card-title {
-  font-size: 0.7rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #666;
-  margin-bottom: 1rem;
-}
-
-/* ── Image Uploader ──────────────────────── */
-.upload-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.75rem;
-}
-
-.dropzone {
-  border: 1.5px dashed #333;
-  border-radius: 8px;
-  padding: 0.75rem;
-  cursor: pointer;
-  transition: border-color 0.15s;
-  position: relative;
-  min-height: 120px;
+.sidebar {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4rem;
-  text-align: center;
+  gap: 1.5em;
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for the pane titles that sit on the top border */
+  padding: 1.25em 0 0.25em;
 }
 
-.dropzone:hover {
-  border-color: #7c6aff;
+.dim { color: var(--dim); }
+
+.hint {
+  color: var(--dim);
+  margin-top: 0.5em;
 }
 
-.dropzone input[type='file'] {
+.msg-err { color: var(--err); }
+
+/* ── Panes: box with the title cut into the top border ───────
+ * The pane you are working in gets a double border, like the
+ * active window in a text-mode UI. Padding shrinks by the extra
+ * 2px of border so nothing inside moves.
+ */
+
+.pane {
+  --px: calc(1.5ch + 2px);
+  --py: calc(1em + 2px);
+  position: relative;
+  border: 1px solid var(--line);
+  padding: var(--py) var(--px) calc(var(--py) - 0.25em);
+}
+
+.pane:focus-within {
+  --px: 1.5ch;
+  --py: 1em;
+  border: 3px double var(--key);
+}
+
+.pane-title {
   position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
+  top: -0.75em;
+  left: 1ch;
+  padding: 0 1ch;
+  background: var(--bg);
+  font-size: inherit;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.pane:focus-within > .pane-title {
+  top: calc(-0.75em - 1px);
+  left: calc(1ch - 2px);
+  color: var(--key);
+}
+
+/* ── Buttons ──────────────────────────────────────────────── */
+
+.btn {
+  white-space: nowrap;
+  color: var(--fg);
+}
+.btn::before { content: '[ '; content: '[ ' / ''; color: var(--dim); }
+.btn::after  { content: ' ]'; content: ' ]' / ''; color: var(--dim); }
+.btn:hover { color: var(--key); }
+
+.btn-primary {
+  display: block;
   width: 100%;
-  height: 100%;
+  margin-top: 1.25em;
+  padding: 0.25em 1ch;
+  background: var(--sel);
+  color: var(--bg);
+  font-weight: 700;
+  border: 1px solid var(--sel);
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--fg);
+  border-color: var(--fg);
+}
+.btn-primary:focus-visible {
+  outline-offset: 2px;
+}
+.btn-primary:disabled {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--dim);
 }
 
-.dropzone-icon {
-  font-size: 1.5rem;
-  line-height: 1;
-}
+/* ── Tabs (settings mode, viewer image) ───────────────────── */
 
-.dropzone-label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: #ccc;
-}
-
-.dropzone-sub {
-  font-size: 0.65rem;
-  color: #555;
-}
-
-.dropzone-preview {
-  width: 100%;
-  border-radius: 5px;
-  object-fit: cover;
-  max-height: 120px;
-}
-
-/* ── Control Panel ───────────────────────── */
 .tabs {
   display: flex;
-  gap: 0.25rem;
-  background: #111;
-  border-radius: 6px;
-  padding: 3px;
-  margin-bottom: 1.25rem;
+  flex-wrap: wrap;
+  gap: 0 1ch;
 }
 
-.tab-btn {
-  flex: 1;
-  padding: 0.4rem;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: #666;
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  transition: background 0.15s, color 0.15s;
+.tab {
+  padding: 0 1ch;
+  color: var(--dim);
+}
+.tab:hover { color: var(--fg); }
+.tab[aria-pressed='true'] {
+  background: var(--fg);
+  color: var(--bg);
+  font-weight: 700;
 }
 
-.tab-btn.active {
-  background: #2a2a2a;
-  color: #e8e8e8;
+.tab-key {
+  margin-right: 1ch;
+  font-weight: 400;
+  opacity: 0.7;
 }
 
-.preset-list {
+/* ── Files pane ───────────────────────────────────────────── */
+
+.file-rows {
+  display: grid;
+  gap: 0.75em;
+}
+
+.file-row {
+  display: grid;
+  grid-template-columns: 8ch minmax(0, 1fr) auto;
+  column-gap: 1ch;
+  align-items: start;
+  /* Bleed the drop highlight to the pane edge */
+  margin: 0 calc(-1 * var(--px) + 1ch);
+  padding: 0 calc(var(--px) - 1ch);
+  outline: 1px dashed transparent;
+}
+
+.file-row.drag-over {
+  outline-color: var(--key);
+  background: var(--raised);
+}
+
+.file-label {
+  color: var(--dim);
+}
+
+.file-info {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  margin-bottom: 1.25rem;
+  min-width: 0;
 }
 
-.preset-btn {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: 0.75rem 1rem;
-  border: 1.5px solid #2a2a2a;
-  border-radius: 8px;
-  background: transparent;
-  color: #ccc;
-  text-align: left;
-  transition: border-color 0.15s, background 0.15s;
+.file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.preset-btn:hover {
-  border-color: #444;
-  background: #222;
+/* ── Settings: preset table ───────────────────────────────── */
+
+.preset-table {
+  margin-top: 1em;
 }
 
-.preset-btn.selected {
-  border-color: #7c6aff;
-  background: rgba(124, 106, 255, 0.08);
-  color: #fff;
+.preset-head,
+.preset-row {
+  display: grid;
+  grid-template-columns: 10ch 6ch minmax(0, 1fr);
+  column-gap: 2ch;
+  padding: 0 1ch;
 }
 
-.preset-icon {
-  font-size: 1.25rem;
-  width: 1.5rem;
-  text-align: center;
+.preset-head {
+  color: var(--dim);
 }
 
-.preset-name {
-  font-weight: 600;
-  font-size: 0.85rem;
+.num {
+  text-align: right;
+}
+
+.preset-row {
+  position: relative;
+  cursor: pointer;
+}
+
+.preset-row input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.preset-row:hover {
+  background: var(--raised);
 }
 
 .preset-desc {
-  font-size: 0.7rem;
-  color: #666;
+  color: var(--dim);
 }
 
-/* ── Custom params ───────────────────────── */
-.params-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.6rem;
-  margin-bottom: 1.25rem;
-}
-
-.param-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.param-field label {
-  font-size: 0.65rem;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: #555;
-}
-
-.param-field input {
-  background: #111;
-  border: 1px solid #2a2a2a;
-  border-radius: 5px;
-  padding: 0.4rem 0.5rem;
-  color: #e8e8e8;
-  outline: none;
-  transition: border-color 0.15s;
-  width: 100%;
-}
-
-.param-field input:focus {
-  border-color: #7c6aff;
-}
-
-.mode-toggle {
-  display: flex;
-  gap: 0.5rem;
-  margin-bottom: 1.25rem;
-}
-
-.mode-toggle-btn {
-  flex: 1;
-  padding: 0.4rem;
-  border: 1.5px solid #2a2a2a;
-  border-radius: 6px;
-  background: transparent;
-  color: #666;
-  font-size: 0.75rem;
-  font-weight: 600;
-  transition: border-color 0.15s, color 0.15s;
-}
-
-.mode-toggle-btn.active {
-  border-color: #7c6aff;
-  color: #7c6aff;
-}
-
-/* ── Generate button ─────────────────────── */
-.generate-btn {
-  width: 100%;
-  padding: 0.75rem;
-  background: #7c6aff;
-  border: none;
-  border-radius: 8px;
-  color: #fff;
-  font-size: 0.9rem;
+.preset-row.selected {
+  background: var(--sel);
+  color: var(--bg);
   font-weight: 700;
-  letter-spacing: 0.03em;
-  transition: background 0.15s, opacity 0.15s;
 }
 
-.generate-btn:hover:not(:disabled) {
-  background: #9080ff;
+.preset-row.selected .preset-desc {
+  color: inherit;
+  font-weight: 400;
 }
 
-.generate-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
+.preset-row:has(input:focus-visible) {
+  outline: 1px solid var(--key);
+  outline-offset: 1px;
 }
 
-/* ── Progress viewer ─────────────────────── */
-.progress-viewer {
+/* ── Settings: custom values ──────────────────────────────── */
+
+.custom {
+  margin-top: 1em;
+}
+
+.param-form {
+  display: grid;
+  gap: 2px;
+}
+
+.param-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 14ch;
+  column-gap: 2ch;
+  align-items: center;
+}
+
+.param-row input {
+  width: 100%;
+  padding: 0 1ch;
+  background: var(--raised);
+  border: 0;
+  border-bottom: 1px solid var(--dim);
+  appearance: textfield;
+}
+
+.param-row input::-webkit-inner-spin-button,
+.param-row input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+
+.param-row input::placeholder {
+  color: var(--dim);
+}
+
+.param-row input:focus {
+  outline: none;
+  background: var(--raised-2);
+  border-bottom-color: var(--key);
+}
+
+/* ── Settings: pipeline choice ────────────────────────────── */
+
+.pipeline {
+  margin-top: 1.25em;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 3ch;
+}
+
+.choices-label {
+  color: var(--dim);
+  min-width: 8ch;
+}
+
+.choice {
+  position: relative;
+  display: inline-flex;
+  gap: 1ch;
+  cursor: pointer;
+}
+
+.choice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.choice .mark { color: var(--dim); }
+.choice input:checked + .mark { color: var(--sel); }
+
+.choice:has(input:focus-visible) {
+  outline: 1px solid var(--key);
+  outline-offset: 1px;
+}
+
+/* ── View pane ────────────────────────────────────────────── */
+
+.pane-view {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 1rem;
-  padding: 2rem 1.25rem;
+  min-height: 0;
+  margin-top: 1.25em;
+}
+
+.view-stage {
+  position: relative;
+  flex: 1;
+  min-height: 12em;
+  margin: 1em 0;
+}
+
+.view-stage img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.view-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 4ch;
   text-align: center;
+  color: var(--dim);
+}
+
+.drop-hint {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  outline: 1px dashed var(--key);
+  color: var(--key);
+  font-weight: 700;
+}
+
+/* Status line: a rule joined to both pane borders, then one line of state */
+.status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 2ch;
+  margin: 0 calc(-1 * var(--px));
+  padding: 0.5em var(--px) 0;
+  border-top: 1px solid var(--line);
 }
 
 .spinner {
-  width: 40px;
-  height: 40px;
-  border: 3px solid #2a2a2a;
-  border-top-color: #7c6aff;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
+  display: inline-block;
+  width: 1ch;
+  color: var(--key);
 }
 
-@keyframes spin {
-  to { transform: rotate(360deg); }
+.status-state {
+  font-weight: 700;
 }
+.status-state.ok { color: var(--ok); }
+.status-state.err { color: var(--err); }
 
-.progress-label {
-  font-weight: 600;
-  font-size: 0.95rem;
-}
-
-.progress-stage {
-  font-size: 0.75rem;
-  color: #666;
-}
-
-/* ── Result viewer ───────────────────────── */
-.result-viewer {
+.status-end {
+  margin-left: auto;
   display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.result-image {
-  width: 100%;
-  border-radius: 8px;
-  display: block;
-}
-
-.result-actions {
-  display: flex;
-  gap: 0.75rem;
-}
-
-.result-btn {
-  flex: 1;
-  padding: 0.6rem;
-  border-radius: 7px;
-  border: 1.5px solid #2a2a2a;
-  background: transparent;
-  color: #ccc;
-  font-size: 0.8rem;
-  font-weight: 600;
-  text-align: center;
-  text-decoration: none;
-  transition: border-color 0.15s, color 0.15s;
-}
-
-.result-btn:hover {
-  border-color: #7c6aff;
-  color: #7c6aff;
-}
-
-.result-btn.primary {
-  background: #7c6aff;
-  border-color: #7c6aff;
-  color: #fff;
-}
-
-.result-btn.primary:hover {
-  background: #9080ff;
-}
-
-/* ── Error banner ────────────────────────── */
-.error-banner {
-  background: rgba(255, 80, 80, 0.12);
-  border: 1px solid rgba(255, 80, 80, 0.3);
-  border-radius: 7px;
-  padding: 0.75rem 1rem;
-  font-size: 0.8rem;
-  color: #ff8080;
-  margin-bottom: 1rem;
+  gap: 2ch;
 }
